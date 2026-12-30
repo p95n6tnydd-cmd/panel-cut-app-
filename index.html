@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#122338"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon.png"><title>CEG Wood Optimizer</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef2f6;color:#172638;font:16px -apple-system,BlinkMacSystemFont,Arial,sans-serif}header{background:#122338;color:white;padding:22px 16px}header small{color:#a9c9e9}h1{font-size:23px;margin:5px 0}main{max-width:850px;margin:auto;padding:12px}section{background:white;border-radius:15px;padding:16px;margin:12px 0;box-shadow:0 2px 9px #14283b12}h2{font-size:19px;margin:0 0 14px}label{display:block;font-size:13px;font-weight:600;margin:5px 0}input,select,button{font:inherit}input,select{width:100%;padding:10px 7px;border:1px solid #b9c6d3;border-radius:8px;background:white;color:#172638;min-width:0}button{border:0;border-radius:9px;padding:12px;background:#1769aa;color:white;font-weight:600;cursor:pointer}button.secondary{background:#e3edf6;color:#17466c}button.remove{background:#fce8e8;color:#a31d1d;padding:8px} .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.part{border:1px solid #dce4eb;border-radius:10px;padding:10px;margin:10px 0}.part .grid{gap:7px}.muted{color:#526779;font-size:13px}.actions{display:flex;gap:8px;flex-wrap:wrap}.wide{width:100%}.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}.stat{background:#edf5fb;padding:12px;border-radius:10px}.stat b{display:block;font-size:24px;color:#125b93}.sheet{border:1px solid #d5e0e9;border-radius:10px;padding:10px;margin:12px 0}svg{width:100%;height:auto;display:block}table{border-collapse:collapse;width:100%;font-size:13px}td,th{text-align:left;padding:7px 3px;border-bottom:1px solid #ddd;overflow-wrap:anywhere}.error{color:#a31d1d}#results:empty{display:none}details{margin:10px 0}summary{cursor:pointer;font-weight:600} @media print{body{background:white}header,section.setup,.no-print{display:none}section{box-shadow:none}.sheet{break-inside:avoid}main{max-width:none}}
+</style></head><body><header><small>CEG ELEC · ProTech Cam</small><h1>Wood Optimizer</h1><small>Optimisation de découpe mélaminé</small></header><main>
+<section class="setup"><h2>1 · Panneau</h2><div class="grid"><div><label>Longueur (mm)</label><input id="L" type="number" min="1" value="3660"></div><div><label>Largeur (mm)</label><input id="W" type="number" min="1" value="1860"></div><div><label>Trait de scie (mm)</label><input id="kerf" type="number" min="0" value="3"></div><div><label>Produits à fabriquer</label><input id="count" type="number" min="1" value="20"></div><div><label>Prix du panneau (DA)</label><input id="price" type="number" min="0" value="0"></div><div><label>Rognage par bord (mm)</label><input id="trim" type="number" min="0" value="0"></div></div><p class="muted">Le rognage est retiré sur les quatre bords. Dimensions en mm.</p></section>
+<section class="setup"><h2>2 · Pièces d’un seul produit</h2><div id="parts"></div><button class="secondary wide" id="add">+ Ajouter une pièce</button><p class="muted">La quantité de chaque pièce sera multipliée par le nombre de produits.</p></section>
+<section class="setup"><div class="actions"><button id="calc" class="wide">Calculer et optimiser</button><button class="secondary" id="save">Enregistrer</button><button class="secondary" id="load">Charger</button><button class="secondary" id="reset">Nouveau</button></div><p id="status" role="status" class="muted"></p></section><div id="results"></div>
+</main><script>
+'use strict';
+const $=id=>document.getElementById(id);
+const defaults=[{name:'Plateau',l:1200,w:600,q:1,rotate:true},{name:'Côté',l:700,w:600,q:2,rotate:true},{name:'Étagère',l:1000,w:400,q:1,rotate:true}];
+let parts=defaults.map(x=>({...x}));
+function renderParts(){
+ $('parts').replaceChildren();
+ parts.forEach((p,i)=>{
+ const d=document.createElement('div');d.className='part';
+ d.innerHTML='<label>Nom</label><input data-k="name"><div class="grid"><div><label>Longueur</label><input type="number" min="1" data-k="l"></div><div><label>Largeur</label><input type="number" min="1" data-k="w"></div><div><label>Quantité / produit</label><input type="number" min="1" data-k="q"></div><div><label>Rotation</label><select data-k="rotate"><option value="true">Oui</option><option value="false">Non (fil fixe)</option></select></div></div><button class="remove" style="margin-top:8px">Supprimer</button>';
+ d.querySelectorAll('[data-k]').forEach(e=>{let k=e.dataset.k;e.value=String(p[k]);e.addEventListener('input',()=>{p[k]=k==='rotate'?e.value==='true':k==='name'?e.value:Number(e.value);invalidate();});});
+ d.querySelector('button').onclick=()=>{parts.splice(i,1);renderParts();invalidate();};$('parts').append(d);
+ });
+}
+function invalidate(){$('results').replaceChildren();$('status').textContent='';}
+function num(id,min,integer=false){let v=Number($(id).value);if($(id).value===''||!Number.isFinite(v)||v<min||(integer&&!Number.isInteger(v)))throw Error('Valeur incorrecte : '+id);return v;}
+function config(){let c={L:num('L',1),W:num('W',1),k:num('kerf',0),n:num('count',1,true),price:num('price',0),t:num('trim',0)};if(c.L<=2*c.t||c.W<=2*c.t)throw Error('Rognage trop grand.');if(!parts.length)throw Error('Ajoutez des pièces.');for(const p of parts){if(!p.name.trim()||![p.l,p.w,p.q].every(v=>Number.isFinite(v)&&v>0)||!Number.isInteger(p.q))throw Error('Vérifiez les pièces.');}if(parts.reduce((s,p)=>s+p.q*c.n,0)>2000)throw Error('Limite : 2000 pièces par calcul.');return c;}
+function fits(p,r,rot){return (rot?p.w:p.l)<=r.w+1e-8&&(rot?p.l:p.w)<=r.h+1e-8;}
+function split(r,w,h,k,vertical){
+ let out=[];let rw=r.w-w,rh=r.h-h;
+ if(vertical){if(rw>k)out.push({x:r.x+w+k,y:r.y,w:rw-k,h:r.h});if(rh>k)out.push({x:r.x,y:r.y+h+k,w:w,h:rh-k});}
+ else{if(rh>k)out.push({x:r.x,y:r.y+h+k,w:r.w,h:rh-k});if(rw>k)out.push({x:r.x+w+k,y:r.y,w:rw-k,h:h});}
+ return out;
+}
+function solve(c){
+ let base=[];parts.forEach((p,i)=>{for(let j=0;j<p.q*c.n;j++)base.push({...p,type:i});});
+ const bw=c.L-2*c.t,bh=c.W-2*c.t;
+ for(const p of base)if(!fits(p,{w:bw,h:bh},false)&&!(p.rotate&&fits(p,{w:bw,h:bh},true)))throw Error('Pièce trop grande : '+p.name);
+ let best=null;
+ const orders=[p=>p.l*p.w,p=>Math.max(p.l,p.w),p=>Math.min(p.l,p.w),p=>p.l+p.w];
+ for(let oi=0;oi<orders.length;oi++)for(let mode=0;mode<3;mode++){
+ let items=[...base].sort((a,b)=>orders[oi](b)-orders[oi](a)),sheets=[];
+ for(const p of items){
+ let choice=null;
+ function consider(si,ri,r,rot){if(!fits(p,r,rot))return;let w=rot?p.w:p.l,h=rot?p.l:p.w;let score=(r.w*r.h-w*h)+(mode===1?Math.min(r.w-w,r.h-h)*100:mode===2?Math.max(r.w-w,r.h-h)*100:0);if(!choice||score<choice.score)choice={si,ri,r,rot,w,h,score};}
+ for(let si=0;si<sheets.length;si++)sheets[si].free.forEach((r,ri)=>{consider(si,ri,r,false);if(p.rotate)consider(si,ri,r,true);});
+ if(!choice){let si=sheets.length;let r={x:c.t,y:c.t,w:bw,h:bh};sheets.push({free:[r],placed:[]});consider(si,0,r,false);if(p.rotate)consider(si,0,r,true);}
+ let {si,ri,r,rot,w,h}=choice;let sh=sheets[si];sh.free.splice(ri,1);
+ let vertical=mode===0?(r.w-w>r.h-h):mode===1?true:false;
+ sh.free.push(...split(r,w,h,c.k,vertical));sh.placed.push({x:r.x,y:r.y,w,h,type:p.type,rot});
+ }
+ let largest=sheets.reduce((s,sh)=>s+Math.max(0,...sh.free.map(r=>r.w*r.h)),0);
+ if(!best||sheets.length<best.sheets.length||(sheets.length===best.sheets.length&&largest>best.largest))best={sheets,largest};
+ }
+ return best.sheets;
+}
+const palette=['#a9d6f5','#b8e1c2','#f7d49a','#d5c3f2','#f4bfc5','#a9dedb','#e5d4ad'];
+function el(tag,txt,cls){let e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;if(cls)e.className=cls;return e;}
+function svgEl(tag,attrs,txt){let e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(let k in attrs)e.setAttribute(k,attrs[k]);if(txt!==undefined)e.textContent=txt;return e;}
+function show(c,sheets){
+ let root=$('results');root.replaceChildren();let area=parts.reduce((s,p)=>s+p.l*p.w*p.q*c.n,0),total=sheets.length*c.L*c.W,percent=100*area/total;
+ let sec=el('section');sec.append(el('h2','Résultat / النتيجة'));let stats=el('div',undefined,'stats');
+ for(let [label,val] of [['Panneaux',sheets.length],['Produits',c.n],['Utilisation',percent.toFixed(1)+' %'],['Reste + sciure',(100-percent).toFixed(1)+' %'],['Coût panneaux',(sheets.length*c.price).toFixed(2)+' DA'],['Coût / produit',(sheets.length*c.price/c.n).toFixed(2)+' DA']]){let d=el('div',undefined,'stat');d.append(el('span',label),el('b',String(val)));stats.append(d);}sec.append(stats,el('p','Estimation par heuristique : minimum global non garanti. Les coûts incluent seulement les panneaux.','muted'));let print=el('button','Imprimer / PDF','secondary no-print');print.onclick=()=>window.print();sec.append(print);root.append(sec);
+ sheets.forEach((sh,i)=>{
+ let card=el('section',undefined,'sheet');card.append(el('h2','Panneau '+(i+1)+' / '+sheets.length));
+ let svg=svgEl('svg',{viewBox:`0 0 ${c.L} ${c.W}`,role:'img','aria-label':'Plan du panneau '+(i+1)});
+ svg.append(svgEl('rect',{x:0,y:0,width:c.L,height:c.W,fill:'#dce2e7'}));
+ for(let r of sh.free)svg.append(svgEl('rect',{x:r.x,y:r.y,width:r.w,height:r.h,fill:'#f1f3f5',stroke:'#9ba9b4','stroke-width':2,'stroke-dasharray':'12 8'}));
+ let table=el('table');let head=el('tr');['N°','Pièce','Dimensions','Position X,Y'].forEach(t=>head.append(el('th',t)));table.append(head);
+ sh.placed.forEach((r,j)=>{
+ let p=parts[r.type],num=j+1;svg.append(svgEl('rect',{x:r.x,y:r.y,width:r.w,height:r.h,fill:palette[r.type%palette.length],stroke:'#294256','stroke-width':2}));
+ let fs=Math.min(62,r.w/5,r.h/3);svg.append(svgEl('text',{x:r.x+r.w/2,y:r.y+r.h/2,'text-anchor':'middle','dominant-baseline':'middle','font-size':fs,fill:'#14283b'},String(num)));
+ let tr=el('tr');[num,p.name,r.w+' × '+r.h,r.x+', '+r.y].forEach(v=>tr.append(el('td',String(v))));table.append(tr);
+ });
+ card.append(svg,el('p','Dimensions du panneau : '+c.L+' × '+c.W+' mm. Origine : coin supérieur gauche.','muted'),table);
+ let d=el('details');d.append(el('summary','Chutes réutilisables (rectangles libres)'));if(!sh.free.length)d.append(el('p','Aucune chute rectangulaire.'));for(let r of sh.free)d.append(el('p',r.w+' × '+r.h+' mm — X '+r.x+', Y '+r.y));card.append(d);root.append(card);
+ });
+}
+function snapshot(){return {fields:Object.fromEntries(['L','W','kerf','count','price','trim'].map(k=>[k,$(k).value])),parts:parts.map(p=>({...p}))};}
+$('add').onclick=()=>{parts.push({name:'Pièce '+(parts.length+1),l:500,w:400,q:1,rotate:true});renderParts();invalidate();};
+$('calc').onclick=()=>{try{let c=config();let s=solve(c);show(c,s);$('status').textContent='Calcul terminé.';}catch(e){$('results').replaceChildren();$('status').textContent=e.message;}};
+$('save').onclick=()=>{try{localStorage.setItem('cegwood_project',JSON.stringify(snapshot()));$('status').textContent='Projet enregistré sur cet appareil.';}catch(e){$('status').textContent='Enregistrement impossible.';}};
+$('load').onclick=()=>{try{let s=JSON.parse(localStorage.getItem('cegwood_project'));if(!s||!Array.isArray(s.parts)||!s.fields)throw Error();for(let k of ['L','W','kerf','count','price','trim'])$(k).value=s.fields[k];parts=s.parts;renderParts();invalidate();$('status').textContent='Projet chargé.';}catch(e){$('status').textContent='Aucun projet enregistré ou données invalides.';}};
+$('reset').onclick=()=>{if(!confirm('Réinitialiser le projet affiché ?'))return;parts=defaults.map(x=>({...x}));for(let [k,v] of Object.entries({L:3660,W:1860,kerf:3,count:20,price:0,trim:0}))$(k).value=v;renderParts();invalidate();};
+document.querySelectorAll('section.setup input').forEach(e=>e.addEventListener('input',invalidate));
+renderParts();
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
+</script></body></html>
